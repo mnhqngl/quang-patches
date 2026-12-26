@@ -19,7 +19,7 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.2.0-dev.4](https://github.com/mnhqngl/quang-patches/releases/tag/v1.2.0-dev.4)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
+> **[v1.2.0-dev.5](https://github.com/mnhqngl/quang-patches/releases/tag/v1.2.0-dev.5)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;8 patches total
 <details open>
 <summary>📦 Zalo&nbsp;&nbsp;•&nbsp;&nbsp;2 patches</summary>
 <br>
@@ -39,7 +39,7 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 </details>
 
 <details open>
-<summary>📦 Messenger&nbsp;&nbsp;•&nbsp;&nbsp;3 patches</summary>
+<summary>📦 Messenger&nbsp;&nbsp;•&nbsp;&nbsp;5 patches</summary>
 <br>
 
 **Package name:** `com.facebook.orca`
@@ -52,6 +52,8 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
 | [Change Photos picker package](#change-photos-picker-package) | Nút Google Photos trong trình chọn ảnh/video của Messenger sẽ mở Google Photos bản Morphe. | • Package Photos (Morphe) |
+| [Choose gallery photo for Instants (Messenger AMD)](#choose-gallery-photo-for-instants-messenger-amd) | Bấm nút Ảnh tức thì (QuickSnap) sẽ mở thư viện để chọn ảnh thay vì chỉ chụp ảnh. |  |
+| [Disable daily Shopee ad (Messenger AMD)](#disable-daily-shopee-ad-messenger-amd) | Chặn Messenger AMD v1.1.7 tự mở link Shopee mỗi ngày. |  |
 | [Fix Photos picker button not opening](#fix-photos-picker-button-not-opening) | Sửa lỗi bấm nút Photos trong khay ảnh không có phản ứng sau khi Messenger tải cấu hình từ server. |  |
 | [Remove conflicting permission declarations](#remove-conflicting-permission-declarations) | Sửa lỗi INSTALL_FAILED_DUPLICATE_PERMISSION khi máy đã cài app Facebook. |  |
 

@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "1.2.0-dev.4",
+  "version": "1.2.0-dev.5",
   "patches": [
     {
       "name": "Allow Zalo to see Photos (Zalo)",
@@ -135,6 +135,33 @@
       ]
     },
     {
+      "name": "Choose gallery photo for Instants (Messenger AMD)",
+      "description": "Bấm nút Ảnh tức thì (QuickSnap) sẽ mở thư viện để chọn ảnh thay vì chỉ chụp ảnh.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.facebook.orca",
+          "name": "Messenger AMD",
+          "description": null,
+          "apkFileType": "APK",
+          "appIconColor": "#0866FF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "588.1.0.66.98",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Disable daily Shopee ad (Facebook AMD)",
       "description": "Chặn Facebook AMD mở link Shopee lần đầu mỗi ngày và bỏ qua kiểm tra chữ ký native.",
       "default": true,
@@ -151,6 +178,33 @@
           "targets": [
             {
               "version": null,
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Disable daily Shopee ad (Messenger AMD)",
+      "description": "Chặn Messenger AMD v1.1.7 tự mở link Shopee mỗi ngày.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.facebook.orca",
+          "name": "Messenger AMD",
+          "description": null,
+          "apkFileType": "APK",
+          "appIconColor": "#0866FF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "588.1.0.66.98",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": null,

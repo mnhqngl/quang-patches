@@ -1,3 +1,9 @@
+## [1.2.0-dev.5](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.4...v1.2.0-dev.5) (2026-12-26)
+
+### ✨ New Features
+
+* **Messenger AMD:** disable daily Shopee ad and choose gallery photo for Instants ([e11618f](https://github.com/mnhqngl/quang-patches/commit/e11618fd422fc1579d36c991aae31fee6b3d8393))
+
 ## [1.2.0-dev.4](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.3...v1.2.0-dev.4) (2026-12-26)
 
 ### ✨ New Features
