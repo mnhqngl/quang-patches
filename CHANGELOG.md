@@ -1,3 +1,9 @@
+## [1.2.0-dev.6](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.5...v1.2.0-dev.6) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* **Messenger AMD:** keep QuickSnap capture and add separate gallery button ([85f8e60](https://github.com/mnhqngl/quang-patches/commit/85f8e6088dc5be0dff3669e671a102708637a362))
+
 ## [1.2.0-dev.5](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.4...v1.2.0-dev.5) (2026-12-26)
 
 ### ✨ New Features
