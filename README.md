@@ -19,7 +19,7 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.2.0-dev.3](https://github.com/mnhqngl/quang-patches/releases/tag/v1.2.0-dev.3)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
+> **[v1.2.0-dev.4](https://github.com/mnhqngl/quang-patches/releases/tag/v1.2.0-dev.4)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
 <details open>
 <summary>📦 Zalo&nbsp;&nbsp;•&nbsp;&nbsp;2 patches</summary>
 <br>
@@ -63,14 +63,9 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 
 **Package name:** `com.facebook.katana`
 
-**🎯 Supported versions:**
-
-| 590.1.0.55.111 |
-| :---: |
-
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
-| [Disable daily Shopee ad (Facebook AMD)](#disable-daily-shopee-ad-facebook-amd) | Chặn Facebook AMD v1.6.8 mở link Shopee lần đầu mỗi ngày. |  |
+| [Disable daily Shopee ad (Facebook AMD)](#disable-daily-shopee-ad-facebook-amd) | Chặn Facebook AMD mở link Shopee lần đầu mỗi ngày và bỏ qua kiểm tra chữ ký native. |  |
 
 </details>
 

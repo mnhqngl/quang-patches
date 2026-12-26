@@ -1,3 +1,9 @@
+## [1.2.0-dev.4](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.3...v1.2.0-dev.4) (2026-12-26)
+
+### ✨ New Features
+
+* **Facebook AMD:** auto-detect checks and support future versions ([1679b30](https://github.com/mnhqngl/quang-patches/commit/1679b304e3e49cb2602229bf5c08d519cc3ae226))
+
 ## [1.2.0-dev.3](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.2...v1.2.0-dev.3) (2026-12-26)
 
 ### 🐛 Bug Fixes
