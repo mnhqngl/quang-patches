@@ -40,7 +40,7 @@ private const val ACC_VOLATILE = 0x40
 private const val ACC_NATIVE = 0x100
 
 private data class VerifyArchiveTarget(val classDef: ClassDef, val method: Method)
-private data class SignatureCheckTarget(val classDef: ClassDef, val method: Method, val field: Field)
+private data class SignatureCheckTarget(val classDef: ClassDef, val method: Method)
 private data class RunCandidate(val classDef: ClassDef, val fieldCount: Int, val functionSize: Long)
 
 /**
@@ -68,27 +68,83 @@ val disableDailyShopeeAdPatch = bytecodePatch(
 
         val verifyTarget = findVerifyApkArchiveTarget()
             ?: throw PatchException("Không tìm thấy verifyApkArchive trong dex. Patch không tương thích bản FacebookAMD này.")
-        replaceNativeMethodWithStub(
-            verifyTarget.classDef,
-            verifyTarget.method,
-            registers = 2,
-            smali = "const/4 v0, 1\nreturn v0",
-        )
 
         val signatureTarget = findSignatureCheckTarget()
             ?: throw PatchException("Không tìm thấy hàm kiểm tra chữ ký trong dex. Patch không tương thích bản FacebookAMD này.")
-        replaceNativeMethodWithStub(
-            signatureTarget.classDef,
-            signatureTarget.method,
-            registers = 2,
-            smali = buildString {
-                appendLine("const/4 v0, 0")
-                appendLine("sput-boolean v0, ${signatureTarget.classDef.type}->${signatureTarget.field.name}:Z")
-                append("return-void")
-            },
-        )
 
-        val nativeLibBytes = resourceFile(LIBNC_PATH).readBytes()
+        val nativeLib = resourceFile(LIBNC_PATH)
+        val nativeLibBytes = nativeLib.readBytes()
+        val elf = parseElfRunSymbols(nativeLibBytes)
+            ?: throw PatchException("Không đọc được ELF $LIBNC_PATH. Patch không tương thích bản FacebookAMD này.")
+
+        // verifyApkArchive(Context)Z -> mov w0, #1; ret
+        val verifySymbolName = jniMethodSymbol(verifyTarget.classDef, verifyTarget.method)
+        val verifySymbol = elf.symbols[verifySymbolName]
+            ?: throw PatchException("Không tìm thấy $verifySymbolName trong $LIBNC_PATH.")
+        val verifyOffset = vaddrToFileOffset(elf.segments, verifySymbol.vaddr)?.toInt()
+            ?: throw PatchException("Không quy đổi được địa chỉ $verifySymbolName trong $LIBNC_PATH.")
+        val verifyStub = byteArrayOf(
+            0x20, 0x00, 0x80.toByte(), 0x52,
+            0xC0.toByte(), 0x03, 0x5F, 0xD6.toByte(),
+        )
+        if (verifyOffset < 0 || verifyOffset + verifyStub.size > nativeLibBytes.size) {
+            throw PatchException("Địa chỉ $verifySymbolName nằm ngoài $LIBNC_PATH.")
+        }
+        verifyStub.copyInto(nativeLibBytes, verifyOffset)
+
+        // Chữ ký hợp lệ: đổi nhánh b.ne trong hàm kiểm tra chữ ký thành b vô điều kiện
+        // tới nhánh hợp lệ, giữ nguyên mọi side effect khác của hàm native.
+        val signatureSymbolName = jniMethodSymbol(signatureTarget.classDef, signatureTarget.method)
+        val signatureSymbol = elf.symbols[signatureSymbolName]
+            ?: throw PatchException("Không tìm thấy $signatureSymbolName trong $LIBNC_PATH.")
+        val signatureOffset = vaddrToFileOffset(elf.segments, signatureSymbol.vaddr)?.toInt()
+            ?: throw PatchException("Không quy đổi được địa chỉ $signatureSymbolName trong $LIBNC_PATH.")
+        val signatureEnd = minOf(signatureOffset + signatureSymbol.size, nativeLibBytes.size.toLong()).toInt()
+        if (signatureOffset < 0 || signatureOffset + 4 > signatureEnd) {
+            throw PatchException("Địa chỉ $signatureSymbolName nằm ngoài $LIBNC_PATH.")
+        }
+        val cbzTargets = mutableSetOf<Long>()
+        val conditionalBranches = mutableListOf<Pair<Int, Long>>()
+        var instructionAddress = signatureSymbol.vaddr
+        var byteOffset = signatureOffset
+        while (byteOffset + 4 <= signatureEnd) {
+            val instruction = readU32(nativeLibBytes, byteOffset).toInt()
+            if ((instruction and 0x7E000000) == 0x34000000) {
+                // CBZ / CBNZ
+                val immediate = ((instruction ushr 5) and 0x7FFFF).let {
+                    if ((it and 0x40000) != 0) it or -0x80000 else it
+                }
+                cbzTargets.add(instructionAddress + immediate * 4L)
+            } else if ((instruction and 0xFF000010.toInt()) == 0x54000000) {
+                // B.cond
+                val immediate = ((instruction ushr 5) and 0x7FFFF).let {
+                    if ((it and 0x40000) != 0) it or -0x80000 else it
+                }
+                if ((instruction and 0x1F) == 1) {
+                    // B.NE
+                    conditionalBranches.add(byteOffset to (instructionAddress + immediate * 4L))
+                }
+            }
+            instructionAddress += 4
+            byteOffset += 4
+        }
+        val bypassBranch = conditionalBranches
+            .filter { (offset, target) ->
+                val source = signatureSymbol.vaddr + (offset - signatureOffset)
+                target in cbzTargets && target > source
+            }
+            .maxByOrNull { it.second }
+            ?: throw PatchException("Không tìm thấy nhánh kiểm tra chữ ký trong $signatureSymbolName.")
+        val branchOffset = bypassBranch.first
+        val branchAddress = signatureSymbol.vaddr + (branchOffset - signatureOffset)
+        val deltaUnits = ((bypassBranch.second - branchAddress) ushr 2).toInt() and 0x03FFFFFF
+        val unconditionalBranch = 0x14000000 or deltaUnits
+        nativeLibBytes[branchOffset] = (unconditionalBranch and 0xFF).toByte()
+        nativeLibBytes[branchOffset + 1] = ((unconditionalBranch ushr 8) and 0xFF).toByte()
+        nativeLibBytes[branchOffset + 2] = ((unconditionalBranch ushr 16) and 0xFF).toByte()
+        nativeLibBytes[branchOffset + 3] = ((unconditionalBranch ushr 24) and 0xFF).toByte()
+        nativeLib.writeBytes(nativeLibBytes)
+
         val launcher = findShopeeLauncherClass(nativeLibBytes)
             ?: classDefByOrNull(KNOWN_SHOPEE_LAUNCHER_CLASS)?.takeIf { classDef ->
                 classDef.methods.any { method ->
@@ -150,7 +206,7 @@ private fun BytecodePatchContext.findSignatureCheckTarget(): SignatureCheckTarge
                 val chosen = pairs.firstOrNull { (field, _) -> (field.accessFlags and ACC_VOLATILE) != 0 }
                     ?: pairs.singleOrNull()
                 if (chosen != null) {
-                    result = SignatureCheckTarget(classDef, chosen.second, chosen.first)
+                    result = SignatureCheckTarget(classDef, chosen.second)
                 }
             }
         }
@@ -233,7 +289,7 @@ private fun BytecodePatchContext.findShopeeLauncherClass(nativeLibBytes: ByteArr
         if (hasNativeRun) {
             val internalName = classDef.type.removePrefix("L").removeSuffix(";")
             val symbolName = "Java_${jniMangle(internalName)}_run__"
-            val symbol = elf.runSymbols[symbolName]
+            val symbol = elf.symbols[symbolName]
             if (symbol != null && configStringAddresses.any { target ->
                     functionReferencesAddress(elf, symbol.vaddr, symbol.size, target)
                 }
@@ -256,7 +312,7 @@ private data class ElfSymbol(val vaddr: Long, val size: Long)
 private data class ElfRunSymbols(
     val bytes: ByteArray,
     val segments: List<ElfSegment>,
-    val runSymbols: Map<String, ElfSymbol>,
+    val symbols: Map<String, ElfSymbol>,
 )
 
 private fun parseElfRunSymbols(bytes: ByteArray): ElfRunSymbols? {
@@ -306,7 +362,7 @@ private fun parseElfRunSymbols(bytes: ByteArray): ElfRunSymbols? {
     if (dynsym.offset < 0 || dynsym.size < 0) return null
 
     val symbolCount = (dynsym.size / symbolEntrySize).toInt()
-    val runSymbols = HashMap<String, ElfSymbol>()
+    val symbols = HashMap<String, ElfSymbol>()
     for (index in 0 until symbolCount) {
         val entryOffset = dynsym.offset + index.toLong() * symbolEntrySize
         if (entryOffset < 0 || entryOffset + 24 > bytes.size) break
@@ -318,8 +374,8 @@ private fun parseElfRunSymbols(bytes: ByteArray): ElfRunSymbols? {
         val nameOffset = dynstr.offset + nameIndex.toLong()
         if (nameOffset < 0 || nameOffset >= bytes.size) continue
         val name = readCString(bytes, nameOffset.toInt())
-        if (name.startsWith("Java_") && name.endsWith("_run__")) {
-            runSymbols[name] = ElfSymbol(value, size)
+        if (name.startsWith("Java_")) {
+            symbols[name] = ElfSymbol(value, size)
         }
     }
 
@@ -342,7 +398,7 @@ private fun parseElfRunSymbols(bytes: ByteArray): ElfRunSymbols? {
             ),
         )
     }
-    return ElfRunSymbols(bytes, segments, runSymbols)
+    return ElfRunSymbols(bytes, segments, symbols)
 }
 
 private fun fileOffsetToVaddr(segments: List<ElfSegment>, offset: Long): Long? =
@@ -417,6 +473,19 @@ private fun findStandaloneStringOffsets(bytes: ByteArray, value: String): List<I
         index++
     }
     return offsets
+}
+
+private fun jniMethodSymbol(classDef: ClassDef, method: Method): String {
+    val internalName = classDef.type.removePrefix("L").removeSuffix(";")
+    val parameters = method.parameterTypes.joinToString("") { type -> jniTypeMangle(type.toString()) }
+    return "Java_${jniMangle(internalName)}_${jniMangle(method.name)}__$parameters"
+}
+
+private fun jniTypeMangle(descriptor: String): String = when {
+    descriptor.startsWith("L") && descriptor.endsWith(";") ->
+        "L${jniMangle(descriptor.substring(1, descriptor.length - 1))}_2"
+    descriptor.startsWith("[") -> "_3${jniTypeMangle(descriptor.substring(1))}"
+    else -> descriptor
 }
 
 private fun jniMangle(internalName: String): String = buildString {
