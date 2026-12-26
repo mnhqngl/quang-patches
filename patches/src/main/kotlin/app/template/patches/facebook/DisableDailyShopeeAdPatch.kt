@@ -6,6 +6,7 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.retainOriginalV1Signature
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
@@ -34,19 +35,22 @@ internal val COMPATIBILITY_FACEBOOK_AMD = Compatibility(
 private const val SHOPEE_LAUNCHER_CLASS = "LX/NCjILGG88RXdve7KvgJ8;"
 
 /**
- * CẢNH BÁO: FacebookAMD kiểm tra META-INF/TELEGRAM.RSA khi khởi động. Morphe ký lại APK nên file
- * này mất; theo phân tích tĩnh, bản mod sẽ gỡ hook và treo. Vì vậy patch tắt mặc định.
+ * FacebookAMD kiểm tra chữ ký gốc khi khởi động bằng cách đọc `META-INF/TELEGRAM.RSA` trong chính APK.
+ * Mặc định Morphe bỏ các file chữ ký v1 khi ký lại APK nên bản mod gỡ hook và treo. Giữ lại chữ ký v1
+ * gốc bằng `retainOriginalV1Signature()` để bản mod đọc được file đó; Android vẫn xác thực bằng chữ ký
+ * v2 mới của Morphe.
  */
 @Suppress("unused")
 val disableDailyShopeeAdPatch = bytecodePatch(
     name = "Disable daily Shopee ad (Facebook AMD)",
-    description = "Chặn Facebook AMD v1.6.8 mở link Shopee lần đầu mỗi ngày. " +
-        "Thử nghiệm: bản mod kiểm tra chữ ký nên APK đã patch có thể treo khi mở.",
-    default = false,
+    description = "Chặn Facebook AMD v1.6.8 mở link Shopee lần đầu mỗi ngày.",
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_FACEBOOK_AMD)
 
     execute {
+        retainOriginalV1Signature()
+
         val launcher = classDefByOrNull(SHOPEE_LAUNCHER_CLASS)
             ?: throw PatchException("Không tìm thấy class mở Shopee. Patch chỉ hỗ trợ FacebookAMD v1.6.8.")
 
