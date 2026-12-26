@@ -37,9 +37,14 @@ internal val COMPATIBILITY_MESSENGER_AMD = Compatibility(
 private const val HOOK_INSTALLER_CLASS = "Lcom/facebook/Mei/core/HookInstaller;"
 private const val INSTANT_LAUNCH_CLASS = "LX/Yyp;"
 private const val INSTANT_LAUNCH_METHOD = "A1q"
+private const val INSTANT_COMPOSER_CLASS =
+    "Lcom/facebook/messaging/quicksnap/creation/composer/MsgrQuicksnapComposerFragment;"
+private const val INSTANT_COMPOSER_VIEW_CREATED = "onViewCreated"
 private const val INSTANT_PICK_ACTIVITY = "app.template.extension.extension.InstantPickActivity"
 private const val INSTANT_SHUTTER_CALL =
     "Lapp/template/extension/extension/InstantGallery;->shutter(Ljava/lang/Object;Ljava/lang/Object;)I"
+private const val INSTANT_ATTACH_CALL =
+    "Lapp/template/extension/extension/InstantGallery;->attachGalleryButton(Ljava/lang/Object;Landroid/view/View;)V"
 
 @Suppress("unused")
 val disableDailyShopeeAdMessengerAmdPatch = bytecodePatch(
@@ -81,7 +86,7 @@ val disableDailyShopeeAdMessengerAmdPatch = bytecodePatch(
 @Suppress("unused")
 val instantGalleryMessengerAmdPatch = bytecodePatch(
     name = "Choose gallery photo for Instants (Messenger AMD)",
-    description = "Bấm nút Ảnh tức thì (QuickSnap) sẽ mở thư viện để chọn ảnh thay vì chỉ chụp ảnh.",
+    description = "Ảnh tức thì (QuickSnap) vẫn chụp bình thường; thêm nút Thư viện để chọn ảnh có sẵn.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_MESSENGER_AMD)
@@ -90,9 +95,32 @@ val instantGalleryMessengerAmdPatch = bytecodePatch(
     execute {
         retainOriginalV1Signature()
 
-        val classDef = classDefByOrNull(INSTANT_LAUNCH_CLASS)
+        val composerDef = classDefByOrNull(INSTANT_COMPOSER_CLASS)
+            ?: throw PatchException("Không tìm thấy $INSTANT_COMPOSER_CLASS. Patch chỉ hỗ trợ MessengerAMD v1.1.7.")
+        val composer = mutableClassDefBy(composerDef)
+        val viewCreated = composer.methods.singleOrNull {
+            it.name == INSTANT_COMPOSER_VIEW_CREATED &&
+                it.parameterTypes.map { type -> type.toString() } == listOf("Landroid/view/View;", "Landroid/os/Bundle;") &&
+                it.returnType == "V"
+        } ?: throw PatchException("Không tìm thấy onViewCreated trong MessengerAMD v1.1.7.")
+        if (viewCreated.implementation == null) {
+            throw PatchException("onViewCreated không có bytecode trong MessengerAMD v1.1.7.")
+        }
+        if (viewCreated.implementation!!.registerCount - parameterWordCount(viewCreated) < 2) {
+            throw PatchException("onViewCreated thiếu thanh ghi trong MessengerAMD v1.1.7.")
+        }
+        if (0 in viewCreated.jumpTargets()) {
+            throw PatchException("onViewCreated có nhảy về đầu trong MessengerAMD v1.1.7.")
+        }
+        viewCreated.addInstructions(0, """
+            move-object/from16 v0, p0
+            move-object/from16 v1, p1
+            invoke-static {v0, v1}, $INSTANT_ATTACH_CALL
+        """.trimIndent())
+
+        val launchDef = classDefByOrNull(INSTANT_LAUNCH_CLASS)
             ?: throw PatchException("Không tìm thấy $INSTANT_LAUNCH_CLASS. Patch chỉ hỗ trợ MessengerAMD v1.1.7.")
-        val method = mutableClassDefBy(classDef).methods.singleOrNull {
+        val method = mutableClassDefBy(launchDef).methods.singleOrNull {
             it.name == INSTANT_LAUNCH_METHOD &&
                 it.parameterTypes.map { type -> type.toString() } == listOf("LX/cPE;", "LX/RrF;", "Ljava/lang/String;") &&
                 it.returnType == "V"

@@ -9,16 +9,23 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.IOException;
@@ -47,13 +54,18 @@ public final class InstantGallery {
     private static final String TAG = "MessengerAmdGallery";
     private static final String QUICKSNAP_OWNER =
             "com.facebook.messaging.quicksnap.usecase.creation.undo.MsgrQuicksnapSendOperationOwner";
+    private static final String GALLERY_BUTTON_TAG = "MessengerAmdGalleryButton";
+    private static final String GALLERY_BUTTON_TEXT = "Thư viện";
     private static final int MAX_EDGE = 2048;
     private static final long MAX_SOURCE_PIXELS = 64_000_000L;
+    private static final long GALLERY_REQUEST_TIMEOUT_MS = 4000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static Context appContext;
     private static Object held;
     private static Executor work = background();
+    private static int galleryGeneration;
+    private static int pendingGalleryToken;
 
     private InstantGallery() {}
 
@@ -78,12 +90,121 @@ public final class InstantGallery {
     }
 
     /**
-     * Called at the start of Yyp.A1q(cPE listener, RrF logger, String mode). Returns 1 when this is
-     * Messenger's QuickSnap photo callback and the gallery picker was opened (so A1q returns
-     * without starting the camera); returns 0 for every other camera capture.
+     * Adds a small gallery action over the QuickSnap camera UI. Normal shutter taps keep using
+     * Messenger's camera; tapping this button routes the next capture through the gallery picker.
+     */
+    public static void attachGalleryButton(Object fragment, View root) {
+        if (!(root instanceof ViewGroup) || root.findViewWithTag(GALLERY_BUTTON_TAG) != null) return;
+        root.post(() -> {
+            try {
+                if (!(root instanceof ViewGroup) || root.findViewWithTag(GALLERY_BUTTON_TAG) != null) return;
+                Context context = root.getContext();
+                if (context == null) return;
+                TextView button = new TextView(context);
+                button.setText(GALLERY_BUTTON_TEXT);
+                button.setTextColor(Color.WHITE);
+                button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                button.setGravity(Gravity.CENTER);
+                button.setPadding(dp(context, 14), dp(context, 9), dp(context, 14), dp(context, 9));
+                GradientDrawable background = new GradientDrawable();
+                background.setColor(0xCC1C1C1E);
+                background.setCornerRadius(dp(context, 22));
+                background.setStroke(dp(context, 1), 0x66FFFFFF);
+                button.setBackground(background);
+                button.setElevation(dp(context, 6));
+                button.setClickable(true);
+                button.setFocusable(true);
+                button.setContentDescription("Chọn ảnh từ thư viện");
+                button.setTag(GALLERY_BUTTON_TAG);
+                button.setOnClickListener(v -> requestGallery(fragment));
+                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                params.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+                params.setMarginEnd(dp(context, 14));
+                ((ViewGroup) root).addView(button, params);
+            } catch (Throwable error) {
+                failed("Couldn't add gallery button", error);
+            }
+        });
+    }
+
+    private static int dp(Context context, int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
+    }
+
+    private static void requestGallery(Object fragment) {
+        if (fragment == null) return;
+        final int token;
+        synchronized (InstantGallery.class) {
+            if (pendingGalleryToken != 0) return;
+            token = ++galleryGeneration;
+            pendingGalleryToken = token;
+        }
+        boolean started = false;
+        try {
+            started = triggerQuickSnapCapture(fragment);
+        } catch (Throwable error) {
+            failed("Couldn't start gallery capture", error);
+        }
+        if (!started) {
+            synchronized (InstantGallery.class) {
+                if (pendingGalleryToken == token) pendingGalleryToken = 0;
+            }
+            return;
+        }
+        MAIN.postDelayed(() -> {
+            synchronized (InstantGallery.class) {
+                if (pendingGalleryToken == token) pendingGalleryToken = 0;
+            }
+        }, GALLERY_REQUEST_TIMEOUT_MS);
+    }
+
+    /** Triggers Messenger's stock QuickSnap shutter setup (animation, operation, callback) reflectively. */
+    private static boolean triggerQuickSnapCapture(Object fragment) throws Exception {
+        Object audience = quickSnapAudience(fragment);
+        Class<?> rpX = Class.forName("X.RpX");
+        for (Method method : rpX.getDeclaredMethods()) {
+            if (!Modifier.isStatic(method.getModifiers()) || !method.getName().equals("A03")) continue;
+            Class<?>[] parameters = method.getParameterTypes();
+            if (parameters.length != 2 || !parameters[0].isInstance(fragment)) continue;
+            method.setAccessible(true);
+            Object result = method.invoke(null, fragment, audience);
+            return result instanceof Boolean && (Boolean) result;
+        }
+        throw new NoSuchMethodException("X.RpX.A03");
+    }
+
+    private static Object quickSnapAudience(Object fragment) {
+        try {
+            Class<?> rs6 = Class.forName("X.Rs6");
+            for (Method method : rs6.getDeclaredMethods()) {
+                if (!Modifier.isStatic(method.getModifiers()) || !method.getName().equals("A02")) continue;
+                Class<?>[] parameters = method.getParameterTypes();
+                if (parameters.length != 1 || !parameters[0].isInstance(fragment)) continue;
+                method.setAccessible(true);
+                return method.invoke(null, fragment);
+            }
+        } catch (Throwable ignored) {}
+        try {
+            Field field = fragment.getClass().getDeclaredField("A0j");
+            field.setAccessible(true);
+            return field.get(fragment);
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    /**
+     * Called at the start of Yyp.A1q(cPE listener, RrF logger, String mode). Normal shutter taps
+     * return 0 immediately so Messenger's camera runs unchanged. Only the pending request from the
+     * gallery button opens the picker and suppresses that camera capture.
      */
     public static int shutter(Object camera, Object listener) {
         try {
+            synchronized (InstantGallery.class) {
+                if (pendingGalleryToken == 0) return 0;
+                pendingGalleryToken = 0;
+            }
             if (!isQuickSnapListener(listener)) return 0;
             Context context = findContext(camera, listener);
             if (context == null) {
