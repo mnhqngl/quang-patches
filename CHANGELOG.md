@@ -1,3 +1,9 @@
+## [1.2.0-dev.7](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.6...v1.2.0-dev.7) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* **Facebook AMD:** patch native signature check in libnc to avoid GC crash ([06c0a9d](https://github.com/mnhqngl/quang-patches/commit/06c0a9d458eb818fbe122eb8cdce496f8b92d408))
+
 ## [1.2.0-dev.6](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.5...v1.2.0-dev.6) (2026-12-26)
 
 ### 🐛 Bug Fixes
