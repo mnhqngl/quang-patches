@@ -6,6 +6,7 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.retainOriginalV1Signature
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -35,11 +36,18 @@ internal val COMPATIBILITY_FACEBOOK_AMD = Compatibility(
 private const val SHOPEE_LAUNCHER_CLASS = "LX/NCjILGG88RXdve7KvgJ8;"
 
 /**
- * FacebookAMD kiểm tra chữ ký gốc khi khởi động bằng cách đọc `META-INF/TELEGRAM.RSA` trong chính APK.
- * Mặc định Morphe bỏ các file chữ ký v1 khi ký lại APK nên bản mod gỡ hook và treo. Giữ lại chữ ký v1
- * gốc bằng `retainOriginalV1Signature()` để bản mod đọc được file đó; Android vẫn xác thực bằng chữ ký
- * v2 mới của Morphe.
+ * FacebookAMD v1.6.8 kiểm tra chữ ký trong native `libnc.so`:
+ * - `D92k.verifyApkArchive(Context)Z` (vaddr/file offset `0x2b50ec`) trả `false` khi APK bị ký lại
+ *   → chặn khởi tạo. Vá thành `mov w0, #1; ret` để luôn coi archive là hợp lệ.
+ * - `tgxOlbKG9awbTtkZO8AP.UuCRUjLnvPR7SP3GNGo(Context)V` (0xc0adbc) so hex chữ ký hiện tại với chữ ký
+ *   cấu hình, khớp thì nhảy `c0aefc`; không khớp thì đặt cờ `UuCRUjLnvPR7SP3GNGo = true` và chạy nhánh
+ *   báo sửa APK. Đổi `b.ne c0aefc` thành `b c0aefc` để luôn đi nhánh chữ ký hợp lệ.
+ * - Vẫn giữ chữ ký v1 gốc vì bản mod còn đọc `META-INF/TELEGRAM.RSA`; Android xác thực bằng chữ ký v2 mới.
  */
+private const val LIBNC_PATH = "lib/arm64-v8a/libnc.so"
+private const val VERIFY_APK_ARCHIVE_OFFSET = 0x2b50ec
+private const val CHECK_SIGNATURE_BRANCH_OFFSET = 0xc0adbc
+
 @Suppress("unused")
 val disableDailyShopeeAdPatch = bytecodePatch(
     name = "Disable daily Shopee ad (Facebook AMD)",
@@ -50,6 +58,39 @@ val disableDailyShopeeAdPatch = bytecodePatch(
 
     execute {
         retainOriginalV1Signature()
+
+        val nativeLib = resourceFile(LIBNC_PATH)
+        val nativeBytes = nativeLib.readBytes()
+        fun patchBytes(offset: Int, expected: ByteArray, replacement: ByteArray, label: String) {
+            val actual = nativeBytes.copyOfRange(offset, offset + expected.size)
+            if (!actual.contentEquals(expected)) {
+                throw PatchException(
+                    "Không tìm thấy đoạn mã $label trong $LIBNC_PATH. " +
+                        "Patch chỉ hỗ trợ FacebookAMD v1.6.8.",
+                )
+            }
+            replacement.copyInto(nativeBytes, offset)
+        }
+
+        patchBytes(
+            VERIFY_APK_ARCHIVE_OFFSET,
+            byteArrayOf(
+                0xFF.toByte(), 0x03, 0x06, 0xD1.toByte(),
+                0xFD.toByte(), 0x7B, 0x12, 0xA9.toByte(),
+            ),
+            byteArrayOf(
+                0x20, 0x00, 0x80.toByte(), 0x52,
+                0xC0.toByte(), 0x03, 0x5F, 0xD6.toByte(),
+            ),
+            "verifyApkArchive",
+        )
+        patchBytes(
+            CHECK_SIGNATURE_BRANCH_OFFSET,
+            byteArrayOf(0x01, 0x0A, 0x00, 0x54),
+            byteArrayOf(0x50, 0x00, 0x00, 0x14),
+            "UuCRUjLnvPR7SP3GNGo",
+        )
+        nativeLib.writeBytes(nativeBytes)
 
         val launcher = classDefByOrNull(SHOPEE_LAUNCHER_CLASS)
             ?: throw PatchException("Không tìm thấy class mở Shopee. Patch chỉ hỗ trợ FacebookAMD v1.6.8.")
