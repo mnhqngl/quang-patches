@@ -19,7 +19,7 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.2.0-dev.1](https://github.com/mnhqngl/quang-patches/releases/tag/v1.2.0-dev.1)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
+> **[v1.2.0-dev.2](https://github.com/mnhqngl/quang-patches/releases/tag/v1.2.0-dev.2)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
 <details open>
 <summary>📦 Zalo&nbsp;&nbsp;•&nbsp;&nbsp;2 patches</summary>
 <br>
@@ -70,7 +70,7 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
-| [Disable daily Shopee ad (Facebook AMD)](#disable-daily-shopee-ad-facebook-amd) | Chặn Facebook AMD v1.6.8 mở link Shopee lần đầu mỗi ngày. Thử nghiệm: bản mod kiểm tra chữ ký nên APK đã patch có thể treo khi mở. |  |
+| [Disable daily Shopee ad (Facebook AMD)](#disable-daily-shopee-ad-facebook-amd) | Chặn Facebook AMD v1.6.8 mở link Shopee lần đầu mỗi ngày. |  |
 
 </details>
 

@@ -1,3 +1,9 @@
+## [1.2.0-dev.2](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.1...v1.2.0-dev.2) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* **Facebook AMD:** keep original v1 signature to pass mod check ([057d662](https://github.com/mnhqngl/quang-patches/commit/057d662184d0da1c07ae077faca573f9ec021e41))
+
 ## [1.2.0-dev.1](https://github.com/mnhqngl/quang-patches/compare/v1.1.0...v1.2.0-dev.1) (2026-12-26)
 
 ### ✨ New Features

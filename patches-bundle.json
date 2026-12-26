@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-26T13:09:33",
-  "description": "## [1.2.0-dev.1](https://github.com/mnhqngl/quang-patches/compare/v1.1.0...v1.2.0-dev.1) (2026-12-26)\n\n### ✨ New Features\n\n* **Facebook AMD:** Add `Disable daily Shopee ad` patch ([7ec26b9](https://github.com/mnhqngl/quang-patches/commit/7ec26b9040ff0e5920db411cc029345ff36c32c3))",
-  "download_url": "https://github.com/mnhqngl/quang-patches/releases/download/v1.2.0-dev.1/patches-1.2.0-dev.1.mpp",
+  "created_at": "2026-12-26T14:50:09",
+  "description": "## [1.2.0-dev.2](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.1...v1.2.0-dev.2) (2026-12-26)\n\n### 🐛 Bug Fixes\n\n* **Facebook AMD:** keep original v1 signature to pass mod check ([057d662](https://github.com/mnhqngl/quang-patches/commit/057d662184d0da1c07ae077faca573f9ec021e41))",
+  "download_url": "https://github.com/mnhqngl/quang-patches/releases/download/v1.2.0-dev.2/patches-1.2.0-dev.2.mpp",
   "signature_download_url": "",
-  "version": "1.2.0-dev.1"
+  "version": "1.2.0-dev.2"
 }
