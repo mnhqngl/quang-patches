@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.1.0",
+  "version": "1.2.0-dev.1",
   "patches": [
     {
       "name": "Allow Zalo to see Photos (Zalo)",
@@ -133,6 +133,33 @@
           "values": null
         }
       ]
+    },
+    {
+      "name": "Disable daily Shopee ad (Facebook AMD)",
+      "description": "Chặn Facebook AMD v1.6.8 mở link Shopee lần đầu mỗi ngày. Thử nghiệm: bản mod kiểm tra chữ ký nên APK đã patch có thể treo khi mở.",
+      "default": false,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.facebook.katana",
+          "name": "Facebook AMD",
+          "description": null,
+          "apkFileType": "APK",
+          "appIconColor": "#0866FF",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "590.1.0.55.111",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
     },
     {
       "name": "Fix Photos picker button not opening",

@@ -1,3 +1,9 @@
+## [1.2.0-dev.1](https://github.com/mnhqngl/quang-patches/compare/v1.1.0...v1.2.0-dev.1) (2026-12-26)
+
+### ✨ New Features
+
+* **Facebook AMD:** Add `Disable daily Shopee ad` patch ([7ec26b9](https://github.com/mnhqngl/quang-patches/commit/7ec26b9040ff0e5920db411cc029345ff36c32c3))
+
 ## [1.1.0](https://github.com/mnhqngl/quang-patches/compare/v1.0.3...v1.1.0) (2026-11-07)
 
 ### ✨ New Features
