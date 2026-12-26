@@ -1,3 +1,9 @@
+## [1.2.0-dev.3](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.2...v1.2.0-dev.3) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* **Facebook AMD:** bypass native APK and signature checks ([4913b15](https://github.com/mnhqngl/quang-patches/commit/4913b15a56c0e8d60406c2c3c6d6d3552426c7f0))
+
 ## [1.2.0-dev.2](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.1...v1.2.0-dev.2) (2026-12-26)
 
 ### 🐛 Bug Fixes
