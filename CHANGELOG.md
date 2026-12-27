@@ -1,3 +1,9 @@
+## [1.2.0-dev.9](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.8...v1.2.0-dev.9) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* **Messenger AMD:** patch Shopee native hook and settle gallery capture ([7a8a425](https://github.com/mnhqngl/quang-patches/commit/7a8a425112ea406929840be91e27aadee500bc65))
+
 ## [1.2.0-dev.8](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.7...v1.2.0-dev.8) (2026-12-27)
 
 ### 🐛 Bug Fixes

@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-27T09:47:51",
-  "description": "## [1.2.0-dev.8](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.7...v1.2.0-dev.8) (2026-12-27)\n\n### 🐛 Bug Fixes\n\n* **Messenger AMD:** pick gallery photo before QuickSnap capture ([5430e72](https://github.com/mnhqngl/quang-patches/commit/5430e720ace215b4433e492d9b572a8b89067034))",
-  "download_url": "https://github.com/mnhqngl/quang-patches/releases/download/v1.2.0-dev.8/patches-1.2.0-dev.8.mpp",
+  "created_at": "2026-12-27T11:12:46",
+  "description": "## [1.2.0-dev.9](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.8...v1.2.0-dev.9) (2026-12-27)\n\n### 🐛 Bug Fixes\n\n* **Messenger AMD:** patch Shopee native hook and settle gallery capture ([7a8a425](https://github.com/mnhqngl/quang-patches/commit/7a8a425112ea406929840be91e27aadee500bc65))",
+  "download_url": "https://github.com/mnhqngl/quang-patches/releases/download/v1.2.0-dev.9/patches-1.2.0-dev.9.mpp",
   "signature_download_url": "",
-  "version": "1.2.0-dev.8"
+  "version": "1.2.0-dev.9"
 }
