@@ -1,5 +1,6 @@
 package app.template.extension.extension;
 
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -25,7 +26,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.TextView;
+import android.widget.ImageView;
 import android.widget.Toast;
 
 import java.io.IOException;
@@ -34,9 +35,6 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -45,27 +43,40 @@ import java.util.concurrent.TimeUnit;
 /**
  * QuickSnap / Instant gallery picker for MessengerAMD 588.1.0.66.98.
  *
- * The patched Yyp.A1q(cPE, RrF, String) shutter entry calls shutter(camera, listener) before
- * starting the camera. When listener is Messenger's QuickSnap capture callback (a class holding
- * MsgrQuicksnapSendOperationOwner), the gallery is opened instead. The picked Bitmap is wrapped
- * in Messenger's LX/2Wr bitmap token and handed to the callback's stock Eut(LX/2Wr) method.
+ * A separate small gallery button is added to the live QuickSnap camera box. Tapping it opens
+ * the gallery without creating any Messenger capture operation, so cancelling is silent. After
+ * a photo is picked, we wait for the composer to resume with a ready camera, arm the bitmap and
+ * start the stock capture flow through RpY.A03. The Yyp.A1q hook then feeds the picked bitmap to
+ * the stock listener (S4K.Eut) instead of launching the camera and completes the camera callback
+ * (Yyp.A08.Eus) exactly like the stock camera result callback. Normal shutter captures have no
+ * armed photo, so the hook returns 0 and stock code runs untouched.
  */
 public final class InstantGallery {
     private static final String TAG = "MessengerAmdGallery";
     private static final String QUICKSNAP_OWNER =
             "com.facebook.messaging.quicksnap.usecase.creation.undo.MsgrQuicksnapSendOperationOwner";
     private static final String GALLERY_BUTTON_TAG = "MessengerAmdGalleryButton";
-    private static final String GALLERY_BUTTON_TEXT = "Thư viện";
+    private static final int ID_CAMERA_BOX = 0x7f0b0c5f;
+    private static final int ID_CAPTURE_ROW = 0x7f0b038d;
     private static final int MAX_EDGE = 2048;
     private static final long MAX_SOURCE_PIXELS = 64_000_000L;
-    private static final long GALLERY_REQUEST_TIMEOUT_MS = 4000L;
+    private static final int MAX_READY_ATTEMPTS = 120;
+    private static final long READY_POLL_MS = 50L;
+    private static final long ARMED_TIMEOUT_MS = 2500L;
+    private static final long BUTTON_POLL_MS = 150L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static Context appContext;
-    private static Object held;
     private static Executor work = background();
-    private static int galleryGeneration;
-    private static int pendingGalleryToken;
+
+    // Picker/arming state, guarded by InstantGallery.class.
+    private static int tokenSequence;
+    private static int activeToken;
+    private static WeakReference<Object> pickFragmentRef;
+    private static boolean busy;
+    private static WeakReference<Object> armedFragmentRef;
+    private static Bitmap armedPhoto;
+    private static int armedToken;
 
     private InstantGallery() {}
 
@@ -89,9 +100,15 @@ public final class InstantGallery {
         Log.e(TAG, what, error);
     }
 
+    private static int dp(Context context, int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
+    }
+
     /**
-     * Adds a small gallery action over the QuickSnap camera UI. Normal shutter taps keep using
-     * Messenger's camera; tapping this button routes the next capture through the gallery picker.
+     * Adds the round gallery button to the QuickSnap camera box, bottom-left, mirroring the stock
+     * bottom-right control. Visibility follows the live camera state (hidden during review,
+     * caption editing, flash warm-up, or while our picker/capture handoff is in progress).
      */
     public static void attachGalleryButton(Object fragment, View root) {
         if (!(root instanceof ViewGroup) || root.findViewWithTag(GALLERY_BUTTON_TAG) != null) return;
@@ -100,228 +117,88 @@ public final class InstantGallery {
                 if (!(root instanceof ViewGroup) || root.findViewWithTag(GALLERY_BUTTON_TAG) != null) return;
                 Context context = root.getContext();
                 if (context == null) return;
-                TextView button = new TextView(context);
-                button.setText(GALLERY_BUTTON_TEXT);
-                button.setTextColor(Color.WHITE);
-                button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-                button.setGravity(Gravity.CENTER);
-                button.setPadding(dp(context, 14), dp(context, 9), dp(context, 14), dp(context, 9));
+                Context app = context.getApplicationContext();
+                if (app != null) appContext = app;
+                View cameraBox = root.findViewById(ID_CAMERA_BOX);
+                if (!(cameraBox instanceof ViewGroup)) cameraBox = root;
+                View captureRow = root.findViewById(ID_CAPTURE_ROW);
+
+                ImageView button = new ImageView(context);
+                button.setImageResource(android.R.drawable.ic_menu_gallery);
+                button.setColorFilter(Color.WHITE);
+                button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                int padding = dp(context, 8);
+                button.setPadding(padding, padding, padding, padding);
                 GradientDrawable background = new GradientDrawable();
-                background.setColor(0xCC1C1C1E);
-                background.setCornerRadius(dp(context, 22));
-                background.setStroke(dp(context, 1), 0x66FFFFFF);
+                background.setShape(GradientDrawable.OVAL);
+                background.setColor(0x66000000);
+                background.setStroke(dp(context, 1), 0x55FFFFFF);
                 button.setBackground(background);
-                button.setElevation(dp(context, 6));
+                button.setElevation(dp(context, 2));
                 button.setClickable(true);
                 button.setFocusable(true);
                 button.setContentDescription("Chọn ảnh từ thư viện");
                 button.setTag(GALLERY_BUTTON_TAG);
-                button.setOnClickListener(v -> requestGallery(fragment));
-                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                params.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-                params.setMarginEnd(dp(context, 14));
-                ((ViewGroup) root).addView(button, params);
+                button.setVisibility(View.GONE);
+                button.setOnClickListener(v -> beginGalleryPick(fragment, button));
+
+                int size = dp(context, 40);
+                int margin = dp(context, 36);
+                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size);
+                params.gravity = Gravity.BOTTOM | Gravity.START;
+                params.setMargins(margin, 0, margin, margin);
+                ((ViewGroup) cameraBox).addView(button, params);
+                watchButton(button, fragment, captureRow);
             } catch (Throwable error) {
                 failed("Couldn't add gallery button", error);
             }
         });
     }
 
-    private static int dp(Context context, int value) {
-        return Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
+    private static void watchButton(ImageView button, Object fragment, View captureRow) {
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (button.getParent() == null) return;
+                boolean idle;
+                synchronized (InstantGallery.class) { idle = !busy; }
+                boolean visible = idle
+                        && isFragmentResumed(fragment)
+                        && !getBooleanField(fragment, "A1v")
+                        && isCameraReady(fragment)
+                        && (captureRow == null ||
+                        (captureRow.getVisibility() == View.VISIBLE && captureRow.getAlpha() > 0.01f));
+                int desired = visible ? View.VISIBLE : View.GONE;
+                if (button.getVisibility() != desired) button.setVisibility(desired);
+                button.postDelayed(this, BUTTON_POLL_MS);
+            }
+        };
+        button.post(tick);
     }
 
-    private static void requestGallery(Object fragment) {
-        if (fragment == null) return;
+    private static void beginGalleryPick(Object fragment, View anchor) {
         final int token;
         synchronized (InstantGallery.class) {
-            if (pendingGalleryToken != 0) return;
-            token = ++galleryGeneration;
-            pendingGalleryToken = token;
+            if (busy) return;
+            token = ++tokenSequence;
+            busy = true;
+            activeToken = token;
+            pickFragmentRef = new WeakReference<>(fragment);
         }
-        boolean started = false;
-        try {
-            started = triggerQuickSnapCapture(fragment);
-        } catch (Throwable error) {
-            failed("Couldn't start gallery capture", error);
-        }
-        if (!started) {
-            synchronized (InstantGallery.class) {
-                if (pendingGalleryToken == token) pendingGalleryToken = 0;
-            }
+        Context context = anchor.getContext();
+        Intent screen = context == null ? null : screenIntent(context);
+        if (screen == null) {
+            finishActive(token);
+            say(context != null ? context : appContext, "Không tìm thấy thư viện ảnh");
             return;
         }
-        MAIN.postDelayed(() -> {
-            synchronized (InstantGallery.class) {
-                if (pendingGalleryToken == token) pendingGalleryToken = 0;
-            }
-        }, GALLERY_REQUEST_TIMEOUT_MS);
-    }
-
-    /** Triggers Messenger's stock QuickSnap shutter setup (animation, operation, callback) reflectively. */
-    private static boolean triggerQuickSnapCapture(Object fragment) throws Exception {
-        Object audience = quickSnapAudience(fragment);
-        Class<?> rpX = Class.forName("X.RpX");
-        for (Method method : rpX.getDeclaredMethods()) {
-            if (!Modifier.isStatic(method.getModifiers()) || !method.getName().equals("A03")) continue;
-            Class<?>[] parameters = method.getParameterTypes();
-            if (parameters.length != 2 || !parameters[0].isInstance(fragment)) continue;
-            method.setAccessible(true);
-            Object result = method.invoke(null, fragment, audience);
-            return result instanceof Boolean && (Boolean) result;
-        }
-        throw new NoSuchMethodException("X.RpX.A03");
-    }
-
-    private static Object quickSnapAudience(Object fragment) {
         try {
-            Class<?> rs6 = Class.forName("X.Rs6");
-            for (Method method : rs6.getDeclaredMethods()) {
-                if (!Modifier.isStatic(method.getModifiers()) || !method.getName().equals("A02")) continue;
-                Class<?>[] parameters = method.getParameterTypes();
-                if (parameters.length != 1 || !parameters[0].isInstance(fragment)) continue;
-                method.setAccessible(true);
-                return method.invoke(null, fragment);
-            }
-        } catch (Throwable ignored) {}
-        try {
-            Field field = fragment.getClass().getDeclaredField("A0j");
-            field.setAccessible(true);
-            return field.get(fragment);
-        } catch (Throwable ignored) {}
-        return null;
-    }
-
-    /**
-     * Called at the start of Yyp.A1q(cPE listener, RrF logger, String mode). Normal shutter taps
-     * return 0 immediately so Messenger's camera runs unchanged. Only the pending request from the
-     * gallery button opens the picker and suppresses that camera capture.
-     */
-    public static int shutter(Object camera, Object listener) {
-        try {
-            synchronized (InstantGallery.class) {
-                if (pendingGalleryToken == 0) return 0;
-                pendingGalleryToken = 0;
-            }
-            if (!isQuickSnapListener(listener)) return 0;
-            Context context = findContext(camera, listener);
-            if (context == null) {
-                failed("No context for gallery", new IllegalStateException("no context"));
-                return 0;
-            }
-            Intent screen = screenIntent(context);
-            if (screen == null) {
-                say(context, "Không tìm thấy thư viện ảnh");
-                return 0;
-            }
-            Object previous;
-            synchronized (InstantGallery.class) {
-                previous = held;
-                held = listener;
-            }
-            if (previous != null && previous != listener) MAIN.post(() -> cleanup(previous));
-            try {
-                context.startActivity(screen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (ActivityNotFoundException | SecurityException refused) {
-                synchronized (InstantGallery.class) {
-                    if (held == listener) held = null;
-                }
-                say(context, "Không mở được thư viện ảnh");
-                return 0;
-            }
-            suspendCaptureTimeout(listener);
-            Log.i(TAG, "instant_gallery: held QuickSnap capture and opened gallery");
-            return 1;
-        } catch (Throwable error) {
-            failed("Couldn't open gallery", error);
-            return 0;
+            if (!(context instanceof Activity)) screen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(screen);
+        } catch (ActivityNotFoundException | SecurityException refused) {
+            finishActive(token);
+            say(context, "Không mở được thư viện ảnh");
         }
-    }
-
-    private static boolean isQuickSnapListener(Object listener) {
-        if (listener == null) return false;
-        try {
-            for (Field field : listener.getClass().getDeclaredFields()) {
-                if (!Modifier.isStatic(field.getModifiers()) &&
-                        field.getType().getName().equals(QUICKSNAP_OWNER)) {
-                    return true;
-                }
-            }
-        } catch (Throwable ignored) {}
-        return false;
-    }
-
-    private static Context findContext(Object camera, Object listener) {
-        Context cached = appContext;
-        if (cached != null) return cached;
-        Context found = contextFromRuntime();
-        if (found == null) found = scanContext(camera, 0, Collections.newSetFromMap(new IdentityHashMap<>()));
-        if (found == null) found = scanContext(listener, 0, Collections.newSetFromMap(new IdentityHashMap<>()));
-        if (found == null) {
-            try {
-                Class<?> activityThread = Class.forName("android.app.ActivityThread");
-                Method currentApplication = activityThread.getDeclaredMethod("currentApplication");
-                currentApplication.setAccessible(true);
-                Object value = currentApplication.invoke(null);
-                if (value instanceof Context) found = (Context) value;
-            } catch (Throwable ignored) {}
-        }
-        if (found != null) {
-            Context app = found.getApplicationContext();
-            Context safe = app != null ? app : found;
-            appContext = safe;
-            return safe;
-        }
-        return null;
-    }
-
-    private static Context contextFromRuntime() {
-        try {
-            Class<?> runtime = Class.forName("com.facebook.Mei.core.MeiRuntime");
-            try {
-                Field contextField = runtime.getField("context");
-                Object value = contextField.get(null);
-                if (value instanceof Context) return (Context) value;
-            } catch (Throwable ignored) {}
-            try {
-                Method current = runtime.getMethod("getCurrentActivity");
-                Object value = current.invoke(null);
-                if (value instanceof Context) return (Context) value;
-            } catch (Throwable ignored) {}
-        } catch (Throwable ignored) {}
-        return null;
-    }
-
-    private static Context scanContext(Object root, int depth, Set<Object> seen) {
-        if (root == null || depth > 3 || !seen.add(root)) return null;
-        if (root instanceof Context) return (Context) root;
-        if (root instanceof View) {
-            Context context = ((View) root).getContext();
-            if (context != null) return context;
-        }
-        if (root instanceof WeakReference) {
-            return scanContext(((WeakReference<?>) root).get(), depth + 1, seen);
-        }
-        Package pkg = root.getClass().getPackage();
-        String packageName = pkg == null ? "" : pkg.getName();
-        if (packageName.startsWith("java.") || packageName.startsWith("android.")
-                || packageName.startsWith("kotlin.")) return null;
-        if (seen.size() > 160) return null;
-        for (Field field : root.getClass().getDeclaredFields()) {
-            if (Modifier.isStatic(field.getModifiers())) continue;
-            String typeName = field.getType().getName();
-            if (field.getType().isPrimitive() || typeName.startsWith("java.lang.")
-                    || typeName.startsWith("java.util.")) continue;
-            try {
-                field.setAccessible(true);
-                Object value = field.get(root);
-                Context context = scanContext(value, depth + 1, seen);
-                if (context != null) return context;
-            } catch (Throwable ignored) {}
-        }
-        return null;
     }
 
     static Intent screenIntent(Context context) {
@@ -347,137 +224,234 @@ public final class InstantGallery {
 
     static void picked(Context context, Uri uri, Runnable done) {
         work.execute(() -> {
-            Bitmap photo;
+            Bitmap photo = null;
             try {
                 photo = fitted(decode(context, uri));
             } catch (IOException | RuntimeException | OutOfMemoryError unreadable) {
                 failed("Couldn't read picked photo", unreadable);
-                say(context, "Không đọc được ảnh");
-                MAIN.post(() -> {
-                    try {
-                        canceled();
-                    } finally {
-                        done.run();
-                    }
-                });
-                return;
             }
+            final Bitmap result = photo;
             MAIN.post(() -> {
-                try {
-                    Object listener;
-                    synchronized (InstantGallery.class) {
-                        listener = held;
-                        held = null;
-                    }
-                    if (listener == null) {
-                        photo.recycle();
-                        return;
-                    }
-                    deliver(listener, photo);
-                } finally {
-                    done.run();
+                Object fragment;
+                int token;
+                synchronized (InstantGallery.class) {
+                    token = activeToken;
+                    WeakReference<Object> ref = pickFragmentRef;
+                    fragment = ref != null ? ref.get() : null;
+                    pickFragmentRef = null;
                 }
+                if (result == null) {
+                    if (token != 0) say(context, "Không đọc được ảnh");
+                    try {
+                        done.run();
+                    } finally {
+                        finishActive(token);
+                    }
+                    return;
+                }
+                done.run();
+                if (fragment == null || token == 0) {
+                    result.recycle();
+                    finishActive(token);
+                    return;
+                }
+                waitForCapture(fragment, result, token, 0);
             });
         });
     }
 
     static void canceled() {
-        Object listener;
+        Bitmap pending = null;
         synchronized (InstantGallery.class) {
-            listener = held;
-            held = null;
+            activeToken = 0;
+            pickFragmentRef = null;
+            busy = false;
+            pending = armedPhoto;
+            armedPhoto = null;
+            armedFragmentRef = null;
+            armedToken = 0;
         }
-        if (listener != null) MAIN.post(() -> cleanup(listener));
+        if (pending != null) pending.recycle();
     }
 
-    private static Object quickSnapFragment(Object listener) {
-        try {
-            for (Field field : listener.getClass().getDeclaredFields()) {
-                if (Modifier.isStatic(field.getModifiers()) ||
-                        !WeakReference.class.isAssignableFrom(field.getType())) continue;
-                field.setAccessible(true);
-                Object rs1 = ((WeakReference<?>) field.get(listener)).get();
-                if (rs1 == null) continue;
-                for (Field inner : rs1.getClass().getDeclaredFields()) {
-                    if (Modifier.isStatic(inner.getModifiers()) ||
-                            !inner.getType().getName().endsWith(".MsgrQuicksnapComposerFragment")) continue;
-                    inner.setAccessible(true);
-                    Object fragment = inner.get(rs1);
-                    if (fragment != null) return fragment;
-                }
+    private static void finishActive(int token) {
+        synchronized (InstantGallery.class) {
+            if (token == 0 || activeToken != token) return;
+            activeToken = 0;
+            pickFragmentRef = null;
+            busy = false;
+        }
+    }
+
+    private static void waitForCapture(Object fragment, Bitmap photo, int token, int attempt) {
+        synchronized (InstantGallery.class) {
+            if (activeToken != token) {
+                photo.recycle();
+                return;
             }
+        }
+        if (isFragmentResumed(fragment) && !getBooleanField(fragment, "A1v") && isCameraReady(fragment)) {
+            synchronized (InstantGallery.class) {
+                if (activeToken != token || armedPhoto != null) {
+                    photo.recycle();
+                    return;
+                }
+                armedPhoto = photo;
+                armedFragmentRef = new WeakReference<>(fragment);
+                armedToken = token;
+            }
+            boolean triggered = false;
+            try {
+                triggered = triggerQuickSnapCapture(fragment);
+            } catch (Throwable error) {
+                failed("Couldn't start gallery capture", error);
+            }
+            if (!triggered || !getBooleanField(fragment, "A1v")) {
+                disarm(token, true);
+                return;
+            }
+            MAIN.postDelayed(() -> disarm(token, true), ARMED_TIMEOUT_MS);
+            return;
+        }
+        if (attempt >= MAX_READY_ATTEMPTS) {
+            photo.recycle();
+            finishActive(token);
+            return;
+        }
+        MAIN.postDelayed(() -> waitForCapture(fragment, photo, token, attempt + 1), READY_POLL_MS);
+    }
+
+    private static void disarm(int token, boolean recycle) {
+        Bitmap pending = null;
+        synchronized (InstantGallery.class) {
+            if (armedToken != token) return;
+            pending = armedPhoto;
+            armedPhoto = null;
+            armedFragmentRef = null;
+            armedToken = 0;
+            if (activeToken == token) {
+                activeToken = 0;
+                pickFragmentRef = null;
+                busy = false;
+            }
+        }
+        if (recycle && pending != null) pending.recycle();
+    }
+
+    /** Calls the stock QuickSnap capture entry that handles normal, dial, and reply modes. */
+    private static boolean triggerQuickSnapCapture(Object fragment) throws Exception {
+        Object audience = quickSnapAudience(fragment);
+        if (audience == null && !isAudienceDialActive(fragment)) return false;
+        Class<?> rpY = Class.forName("X.RpY");
+        for (Method method : rpY.getDeclaredMethods()) {
+            if (!Modifier.isStatic(method.getModifiers()) || !method.getName().equals("A03")) continue;
+            Class<?>[] parameters = method.getParameterTypes();
+            if (parameters.length != 2 || !parameters[0].isInstance(fragment)) continue;
+            method.setAccessible(true);
+            method.invoke(null, fragment, audience);
+            return true;
+        }
+        throw new NoSuchMethodException("X.RpY.A03");
+    }
+
+    private static boolean isAudienceDialActive(Object fragment) {
+        Object dialHost = getFieldOrNull(fragment, "A0R");
+        if (dialHost == null) return false;
+        Object dial = getFieldOrNull(dialHost, "A0D");
+        return dial != null && getBooleanField(dial, "A0A");
+    }
+
+    private static Object quickSnapAudience(Object fragment) {
+        try {
+            Class<?> rs6 = Class.forName("X.Rs6");
+            for (Method method : rs6.getDeclaredMethods()) {
+                if (!Modifier.isStatic(method.getModifiers()) || !method.getName().equals("A02")) continue;
+                Class<?>[] parameters = method.getParameterTypes();
+                if (parameters.length != 1 || !parameters[0].isInstance(fragment)) continue;
+                method.setAccessible(true);
+                return method.invoke(null, fragment);
+            }
+        } catch (Throwable ignored) {}
+        try {
+            Field field = fragment.getClass().getDeclaredField("A0j");
+            field.setAccessible(true);
+            return field.get(fragment);
         } catch (Throwable ignored) {}
         return null;
     }
 
     /**
-     * QuickSnap starts a 3 second timeout before opening the camera; cancel only its callback so a
-     * long gallery pick doesn't cancel the operation. The fragment callback (A1I) stays intact so
-     * the normal state update after S4K.Eut resets the UI through Rqn.A02.
+     * Called at the start of Yyp.A1q(cPE listener, RrF logger, String mode). With no armed photo
+     * this immediately returns 0 so normal shutter capture runs stock code unchanged. With an
+     * armed photo matching this camera it suppresses the camera capture, feeds the picked Bitmap
+     * to the S4K listener exactly like the stock result callback, finishes the camera callback
+     * (Yyp.A08.Eus), and returns 1.
      */
-    private static void suspendCaptureTimeout(Object listener) {
-        try {
-            Object fragment = quickSnapFragment(listener);
-            if (fragment == null) return;
-            Field timeoutField = fragment.getClass().getDeclaredField("A0e");
-            timeoutField.setAccessible(true);
-            Object timeout = timeoutField.get(fragment);
-            if (timeout == null) return;
-            Field handlerField = timeout.getClass().getDeclaredField("A00");
-            Field runnableField = timeout.getClass().getDeclaredField("A01");
-            handlerField.setAccessible(true);
-            runnableField.setAccessible(true);
-            Object handler = handlerField.get(timeout);
-            Object runnable = runnableField.get(timeout);
-            if (handler instanceof Handler && runnable instanceof Runnable) {
-                ((Handler) handler).removeCallbacks((Runnable) runnable);
-            }
-            timeoutField.set(fragment, null);
-        } catch (Throwable error) {
-            failed("Couldn't pause capture timeout", error);
-        }
-    }
-
-    private static void resetQuickSnapUi(Object listener) {
-        try {
-            Object fragment = quickSnapFragment(listener);
-            if (fragment == null) return;
-            Class<?> rqn = Class.forName("X.Rqn");
-            for (Method method : rqn.getDeclaredMethods()) {
-                if (!Modifier.isStatic(method.getModifiers()) || !method.getName().equals("A02")) continue;
-                Class<?>[] parameters = method.getParameterTypes();
-                if (parameters.length == 1 && parameters[0].isInstance(fragment)) {
-                    method.setAccessible(true);
-                    method.invoke(null, fragment);
-                    return;
+    public static int shutter(Object camera, Object listener) {
+        Bitmap photo = null;
+        synchronized (InstantGallery.class) {
+            if (armedPhoto != null && armedFragmentRef != null) {
+                Object target = armedFragmentRef.get();
+                if (target == null) {
+                    Bitmap stale = armedPhoto;
+                    armedPhoto = null;
+                    armedFragmentRef = null;
+                    armedToken = 0;
+                    if (activeToken != 0) {
+                        activeToken = 0;
+                        pickFragmentRef = null;
+                        busy = false;
+                    }
+                    if (stale != null) stale.recycle();
+                } else {
+                    Object targetCamera = getFieldOrNull(target, "A0i");
+                    if (targetCamera == camera) {
+                        photo = armedPhoto;
+                        int token = armedToken;
+                        armedPhoto = null;
+                        armedFragmentRef = null;
+                        armedToken = 0;
+                        if (activeToken == token) {
+                            activeToken = 0;
+                            pickFragmentRef = null;
+                            busy = false;
+                        }
+                    }
                 }
             }
-        } catch (Throwable error) {
-            failed("Couldn't reset QuickSnap UI", error);
         }
+        if (photo == null) return 0;
+        if (!isQuickSnapListener(listener)) {
+            photo.recycle();
+            say(appContext, "Không thể gửi ảnh lúc này");
+            return 1;
+        }
+        deliverArmed(camera, listener, photo);
+        return 1;
     }
 
-    private static void cleanup(Object listener) {
-        resetQuickSnapUi(listener);
+    private static boolean isQuickSnapListener(Object listener) {
+        if (listener == null) return false;
         try {
-            Method cancel = listener.getClass().getMethod("Eur");
-            cancel.setAccessible(true);
-            cancel.invoke(listener);
-            Log.i(TAG, "instant_gallery: dropped held QuickSnap capture");
-        } catch (Throwable error) {
-            failed("Couldn't drop held capture", error);
-        }
+            for (Field field : listener.getClass().getDeclaredFields()) {
+                if (!Modifier.isStatic(field.getModifiers()) &&
+                        field.getType().getName().equals(QUICKSNAP_OWNER)) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
-    private static void deliver(Object listener, Bitmap photo) {
+    private static void deliverArmed(Object camera, Object listener, Bitmap photo) {
         Object wrapper = null;
-        boolean delivered = false;
         try {
             wrapper = wrapBitmap(photo);
             Method handler = null;
             Class<?> wrapperType = wrapper.getClass();
             for (Method method : listener.getClass().getMethods()) {
                 if (Modifier.isStatic(method.getModifiers()) || method.getReturnType() != void.class) continue;
+                if (!method.getName().equals("Eut")) continue;
                 Class<?>[] parameters = method.getParameterTypes();
                 if (parameters.length == 1 && parameters[0].isInstance(wrapper) &&
                         parameters[0] != Object.class) {
@@ -488,19 +462,34 @@ public final class InstantGallery {
             if (handler == null) throw new NoSuchMethodException("Eut(" + wrapperType.getName() + ")");
             handler.setAccessible(true);
             handler.invoke(listener, wrapper);
-            delivered = true;
             Log.i(TAG, "instant_gallery: handed picked photo to QuickSnap");
         } catch (Throwable error) {
             failed("Couldn't hand picked photo to QuickSnap", error);
-            if (!delivered) cleanup(listener);
+            say(appContext, "Không thể gửi ảnh lúc này");
+            if (wrapper == null) photo.recycle();
         } finally {
-            if (wrapper != null) {
-                try {
-                    Method close = wrapper.getClass().getMethod("close");
-                    close.setAccessible(true);
-                    close.invoke(wrapper);
-                } catch (Throwable ignored) {}
-            }
+            if (wrapper != null) closeWrapper(wrapper);
+            finishCameraCallback(camera);
+        }
+    }
+
+    private static void closeWrapper(Object wrapper) {
+        try {
+            Method close = wrapper.getClass().getMethod("close");
+            close.setAccessible(true);
+            close.invoke(wrapper);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void finishCameraCallback(Object camera) {
+        try {
+            Object callback = getFieldOrNull(camera, "A08");
+            if (callback == null) return;
+            Method eus = callback.getClass().getMethod("Eus");
+            eus.setAccessible(true);
+            eus.invoke(callback);
+        } catch (Throwable error) {
+            failed("Couldn't finish camera callback", error);
         }
     }
 
@@ -520,14 +509,59 @@ public final class InstantGallery {
             Class<?>[] parameters = method.getParameterTypes();
             if (!parameters[0].isInstance(token) || !parameters[1].isInstance(scope) ||
                     parameters[2] != Object.class || !wrapperType.isAssignableFrom(method.getReturnType())) continue;
-            factory = method;
-            break;
+            if (factory == null || method.getName().equals("A00")) factory = method;
+            if (method.getName().equals("A00")) break;
         }
         if (factory == null) throw new NoSuchMethodException("X.2Wr factory");
         factory.setAccessible(true);
         Object wrapper = factory.invoke(null, token, scope, photo);
         if (wrapper == null) throw new IllegalStateException("bitmap wrapper was null");
         return wrapper;
+    }
+
+    private static boolean isFragmentResumed(Object fragment) {
+        if (fragment == null) return false;
+        try {
+            Method resumed = fragment.getClass().getMethod("isResumed");
+            return Boolean.TRUE.equals(resumed.invoke(fragment));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isCameraReady(Object fragment) {
+        try {
+            Object yyp = getFieldOrNull(fragment, "A0i");
+            if (yyp == null) return false;
+            Object cam = getFieldOrNull(yyp, "A05");
+            if (cam == null) return false;
+            for (Method method : yyp.getClass().getDeclaredMethods()) {
+                if (!Modifier.isStatic(method.getModifiers()) || !method.getName().equals("A0p")) continue;
+                Class<?>[] parameters = method.getParameterTypes();
+                if (parameters.length != 2 || !parameters[0].isInstance(cam) || !parameters[1].isInstance(yyp))
+                    continue;
+                method.setAccessible(true);
+                Object result = method.invoke(null, cam, yyp);
+                return result instanceof Boolean && (Boolean) result;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static Object getFieldOrNull(Object target, String name) {
+        if (target == null) return null;
+        try {
+            Field field = target.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(target);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean getBooleanField(Object target, String name) {
+        Object value = getFieldOrNull(target, name);
+        return value instanceof Boolean && (Boolean) value;
     }
 
     static Bitmap decode(Context context, Uri uri) throws IOException {
