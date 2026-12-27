@@ -19,6 +19,7 @@ import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
@@ -45,11 +46,11 @@ import java.util.concurrent.TimeUnit;
  *
  * A separate small gallery button is added to the live QuickSnap camera box. Tapping it opens
  * the gallery without creating any Messenger capture operation, so cancelling is silent. After
- * a photo is picked, we wait for the composer to resume with a ready camera, arm the bitmap and
- * start the stock capture flow through RpY.A03. The Yyp.A1q hook then feeds the picked bitmap to
- * the stock listener (S4K.Eut) instead of launching the camera and completes the camera callback
- * (Yyp.A08.Eus) exactly like the stock camera result callback. Normal shutter captures have no
- * armed photo, so the hook returns 0 and stock code runs untouched.
+ * a photo is picked, we wait for the composer's onResume/camera restore to settle, arm the bitmap
+ * and start the stock capture flow through RpY.A03. The Yyp.A1q hook then feeds the picked bitmap
+ * to the stock listener (S4K.Eut) on the next main-loop turn, just like an async camera result,
+ * and completes the camera callback (Yyp.A08.Eus). Normal shutter captures have no armed photo,
+ * so the hook returns 0 and stock code runs untouched.
  */
 public final class InstantGallery {
     private static final String TAG = "MessengerAmdGallery";
@@ -60,8 +61,10 @@ public final class InstantGallery {
     private static final int ID_CAPTURE_ROW = 0x7f0b038d;
     private static final int MAX_EDGE = 2048;
     private static final long MAX_SOURCE_PIXELS = 64_000_000L;
-    private static final int MAX_READY_ATTEMPTS = 120;
+    private static final int MAX_READY_ATTEMPTS = 160;
+    private static final int READY_SETTLE_TICKS = 8;
     private static final long READY_POLL_MS = 50L;
+    private static final long HANDOFF_MS = 4000L;
     private static final long ARMED_TIMEOUT_MS = 2500L;
     private static final long BUTTON_POLL_MS = 150L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -77,6 +80,8 @@ public final class InstantGallery {
     private static WeakReference<Object> armedFragmentRef;
     private static Bitmap armedPhoto;
     private static int armedToken;
+    private static boolean handingOff;
+    private static long handoffUntil;
 
     private InstantGallery() {}
 
@@ -160,10 +165,17 @@ public final class InstantGallery {
             @Override
             public void run() {
                 if (button.getParent() == null) return;
+                boolean live = isCameraLive(fragment);
                 boolean idle;
-                synchronized (InstantGallery.class) { idle = !busy; }
+                synchronized (InstantGallery.class) {
+                    if (handingOff && (!live || SystemClock.uptimeMillis() >= handoffUntil)) {
+                        handingOff = false;
+                    }
+                    idle = !busy && !handingOff;
+                }
                 boolean visible = idle
                         && isFragmentResumed(fragment)
+                        && live
                         && !getBooleanField(fragment, "A1v")
                         && isCameraReady(fragment)
                         && (captureRow == null ||
@@ -255,7 +267,7 @@ public final class InstantGallery {
                     finishActive(token);
                     return;
                 }
-                waitForCapture(fragment, result, token, 0);
+                waitForCapture(fragment, result, token, 0, 0);
             });
         });
     }
@@ -283,14 +295,22 @@ public final class InstantGallery {
         }
     }
 
-    private static void waitForCapture(Object fragment, Bitmap photo, int token, int attempt) {
+    private static void waitForCapture(Object fragment, Bitmap photo, int token, int attempt, int settled) {
         synchronized (InstantGallery.class) {
             if (activeToken != token) {
                 photo.recycle();
                 return;
             }
         }
-        if (isFragmentResumed(fragment) && !getBooleanField(fragment, "A1v") && isCameraReady(fragment)) {
+        boolean ready = isFragmentResumed(fragment)
+                && !getBooleanField(fragment, "A1v")
+                && isCameraLive(fragment)
+                && isCameraReady(fragment);
+        if (ready) {
+            if (settled + 1 < READY_SETTLE_TICKS) {
+                MAIN.postDelayed(() -> waitForCapture(fragment, photo, token, attempt + 1, settled + 1), READY_POLL_MS);
+                return;
+            }
             synchronized (InstantGallery.class) {
                 if (activeToken != token || armedPhoto != null) {
                     photo.recycle();
@@ -318,7 +338,7 @@ public final class InstantGallery {
             finishActive(token);
             return;
         }
-        MAIN.postDelayed(() -> waitForCapture(fragment, photo, token, attempt + 1), READY_POLL_MS);
+        MAIN.postDelayed(() -> waitForCapture(fragment, photo, token, attempt + 1, 0), READY_POLL_MS);
     }
 
     private static void disarm(int token, boolean recycle) {
@@ -336,6 +356,7 @@ public final class InstantGallery {
             }
         }
         if (recycle && pending != null) pending.recycle();
+        if (recycle) endHandoff();
     }
 
     /** Calls the stock QuickSnap capture entry that handles normal, dial, and reply modes. */
@@ -369,7 +390,9 @@ public final class InstantGallery {
                 Class<?>[] parameters = method.getParameterTypes();
                 if (parameters.length != 1 || !parameters[0].isInstance(fragment)) continue;
                 method.setAccessible(true);
-                return method.invoke(null, fragment);
+                Object audience = method.invoke(null, fragment);
+                if (audience != null) return audience;
+                break;
             }
         } catch (Throwable ignored) {}
         try {
@@ -421,12 +444,18 @@ public final class InstantGallery {
             }
         }
         if (photo == null) return 0;
+        synchronized (InstantGallery.class) {
+            handingOff = true;
+            handoffUntil = SystemClock.uptimeMillis() + HANDOFF_MS;
+        }
         if (!isQuickSnapListener(listener)) {
+            endHandoff();
             photo.recycle();
             say(appContext, "Không thể gửi ảnh lúc này");
             return 1;
         }
-        deliverArmed(camera, listener, photo);
+        final Bitmap pickedPhoto = photo;
+        MAIN.post(() -> deliverArmed(camera, listener, pickedPhoto));
         return 1;
     }
 
@@ -466,6 +495,7 @@ public final class InstantGallery {
         } catch (Throwable error) {
             failed("Couldn't hand picked photo to QuickSnap", error);
             say(appContext, "Không thể gửi ảnh lúc này");
+            endHandoff();
             if (wrapper == null) photo.recycle();
         } finally {
             if (wrapper != null) closeWrapper(wrapper);
@@ -546,6 +576,39 @@ public final class InstantGallery {
             }
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    private static void endHandoff() {
+        synchronized (InstantGallery.class) {
+            handingOff = false;
+            handoffUntil = 0L;
+        }
+    }
+
+    /** True while QuickSnap is on its live camera screen (QS4.A0R), not in review. */
+    private static boolean isCameraLive(Object fragment) {
+        Object holder = getFieldOrNull(fragment, "A2v");
+        if (holder == null) return true;
+        Object state = invokeNoArg(holder, "getValue");
+        if (state == null) return true;
+        Object value = getFieldOrNull(state, "A0R");
+        return !(value instanceof Boolean) || (Boolean) value;
+    }
+
+    private static Object invokeNoArg(Object target, String name) {
+        if (target == null) return null;
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Method method = type.getDeclaredMethod(name);
+                method.setAccessible(true);
+                return method.invoke(target);
+            } catch (NoSuchMethodException missing) {
+                // keep looking in superclasses
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static Object getFieldOrNull(Object target, String name) {
