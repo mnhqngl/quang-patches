@@ -1,3 +1,9 @@
+## [1.2.0-dev.8](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.7...v1.2.0-dev.8) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* **Messenger AMD:** pick gallery photo before QuickSnap capture ([5430e72](https://github.com/mnhqngl/quang-patches/commit/5430e720ace215b4433e492d9b572a8b89067034))
+
 ## [1.2.0-dev.7](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.6...v1.2.0-dev.7) (2026-12-26)
 
 ### 🐛 Bug Fixes

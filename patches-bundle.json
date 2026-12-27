@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-26T18:29:21",
-  "description": "## [1.2.0-dev.7](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.6...v1.2.0-dev.7) (2026-12-26)\n\n### 🐛 Bug Fixes\n\n* **Facebook AMD:** patch native signature check in libnc to avoid GC crash ([06c0a9d](https://github.com/mnhqngl/quang-patches/commit/06c0a9d458eb818fbe122eb8cdce496f8b92d408))",
-  "download_url": "https://github.com/mnhqngl/quang-patches/releases/download/v1.2.0-dev.7/patches-1.2.0-dev.7.mpp",
+  "created_at": "2026-12-27T09:47:51",
+  "description": "## [1.2.0-dev.8](https://github.com/mnhqngl/quang-patches/compare/v1.2.0-dev.7...v1.2.0-dev.8) (2026-12-27)\n\n### 🐛 Bug Fixes\n\n* **Messenger AMD:** pick gallery photo before QuickSnap capture ([5430e72](https://github.com/mnhqngl/quang-patches/commit/5430e720ace215b4433e492d9b572a8b89067034))",
+  "download_url": "https://github.com/mnhqngl/quang-patches/releases/download/v1.2.0-dev.8/patches-1.2.0-dev.8.mpp",
   "signature_download_url": "",
-  "version": "1.2.0-dev.7"
+  "version": "1.2.0-dev.8"
 }
