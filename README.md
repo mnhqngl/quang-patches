@@ -19,7 +19,7 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 ## 🩹 Patches list
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.1.0](https://github.com/mnhqngl/quang-patches/releases/tag/v1.1.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;5 patches total
+> **[v1.2.0-dev.9](https://github.com/mnhqngl/quang-patches/releases/tag/v1.2.0-dev.9)**&nbsp;&nbsp;•&nbsp;&nbsp;`dev`&nbsp;&nbsp;•&nbsp;&nbsp;8 patches total
 <details open>
 <summary>📦 Zalo&nbsp;&nbsp;•&nbsp;&nbsp;2 patches</summary>
 <br>
@@ -39,7 +39,7 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 </details>
 
 <details open>
-<summary>📦 Messenger&nbsp;&nbsp;•&nbsp;&nbsp;3 patches</summary>
+<summary>📦 Messenger&nbsp;&nbsp;•&nbsp;&nbsp;5 patches</summary>
 <br>
 
 **Package name:** `com.facebook.orca`
@@ -52,8 +52,22 @@ Click the button below, or manually add this repo url to Morphe Manager: https:/
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
 | [Change Photos picker package](#change-photos-picker-package) | Nút Google Photos trong trình chọn ảnh/video của Messenger sẽ mở Google Photos bản Morphe. | • Package Photos (Morphe) |
+| [Choose gallery photo for Instants (Messenger AMD)](#choose-gallery-photo-for-instants-messenger-amd) | Ảnh tức thì (QuickSnap) vẫn chụp bình thường; thêm nút Thư viện để chọn ảnh có sẵn. |  |
+| [Disable daily Shopee ad (Messenger AMD)](#disable-daily-shopee-ad-messenger-amd) | Chặn Messenger AMD v1.1.7 tự mở link Shopee mỗi ngày ở tầng native libnc, giữ nguyên hook khởi động của app. |  |
 | [Fix Photos picker button not opening](#fix-photos-picker-button-not-opening) | Sửa lỗi bấm nút Photos trong khay ảnh không có phản ứng sau khi Messenger tải cấu hình từ server. |  |
 | [Remove conflicting permission declarations](#remove-conflicting-permission-declarations) | Sửa lỗi INSTALL_FAILED_DUPLICATE_PERMISSION khi máy đã cài app Facebook. |  |
+
+</details>
+
+<details open>
+<summary>📦 Facebook AMD&nbsp;&nbsp;•&nbsp;&nbsp;1 patch</summary>
+<br>
+
+**Package name:** `com.facebook.katana`
+
+| 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
+|----------|----------------|-----------|
+| [Disable daily Shopee ad (Facebook AMD)](#disable-daily-shopee-ad-facebook-amd) | Chặn Facebook AMD mở link Shopee lần đầu mỗi ngày và bỏ qua kiểm tra chữ ký native. |  |
 
 </details>
 
